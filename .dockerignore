@@ -1,0 +1,9 @@
+# Only what the image needs. Keys and data must never end up inside it.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src
+!ontology
+!evaluation/questions.jsonl
+**/__pycache__

@@ -1,0 +1,18 @@
+services:
+  api:
+    build: .
+    image: ctie:0.1.0
+    # Only this computer can reach it. Put a proxy with sign-in and HTTPS in front to share it.
+    ports: ["127.0.0.1:8000:8000"]
+    env_file:
+      - path: .env
+        required: false
+    volumes: ["ctie-data:/app/data"]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  ctie-data:
