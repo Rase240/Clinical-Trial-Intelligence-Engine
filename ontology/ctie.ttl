@@ -1,0 +1,144 @@
+@prefix ct:   <https://github.com/Rase240/Clinical-Trial-Intelligence-Engine/ontology#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix skos: <http://www.w3.org/2004/02/skos/core#> .
+@prefix xsd:  <http://www.w3.org/2001/XMLSchema#> .
+
+# Clinical Trial Intelligence Engine ontology.
+#
+# IRIs used for instances:
+#   study       https://clinicaltrials.gov/study/{NCT ID}
+#   MeSH term   http://id.nlm.nih.gov/mesh/{descriptor ID}
+#   phase etc.  ct:phase-PHASE3, ct:status-RECRUITING  (suffix = the API enum value)
+
+<https://github.com/Rase240/Clinical-Trial-Intelligence-Engine/ontology>
+    a owl:Ontology ;
+    rdfs:label "Clinical Trial Intelligence Engine ontology" ;
+    owl:versionInfo "0.2.0" .
+
+# ---------------------------------------------------------------- Classes
+
+ct:Study a owl:Class ;
+    rdfs:label "Study" ;
+    rdfs:comment "One ClinicalTrials.gov record, identified by its NCT ID." .
+
+ct:Condition a owl:Class ;
+    rdfs:label "Reported condition" ;
+    rdfs:comment "A condition exactly as the sponsor wrote it (lower-cased, whitespace-normalised)." .
+
+ct:Intervention a owl:Class ;
+    rdfs:label "Reported intervention" ;
+    rdfs:comment "An intervention as the sponsor wrote it (lower-cased), with its type. Other names are skos:altLabel." .
+
+ct:Phase a owl:Class ; rdfs:label "Phase" .
+ct:RecruitmentStatus a owl:Class ; rdfs:label "Recruitment status" .
+ct:InterventionType a owl:Class ; rdfs:label "Intervention type" .
+ct:Organization a owl:Class ; rdfs:label "Organization" .
+ct:Country a owl:Class ; rdfs:label "Country" .
+
+# ---------------------------------------------- Study -> entity relationships
+
+ct:hasPhase a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:Phase ;
+    rdfs:comment "Repeated for combined phases: a Phase 2/Phase 3 study has both values." .
+
+ct:hasStatus a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:RecruitmentStatus .
+
+ct:studiesCondition a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:Condition .
+
+ct:conditionConcept a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range skos:Concept ;
+    rdfs:comment "MeSH condition term that ClinicalTrials.gov assigned directly to the study." .
+
+ct:conditionAncestor a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range skos:Concept ;
+    rdfs:comment "Broader MeSH term above an assigned one. Lets 'diabetes' find 'Diabetes Mellitus, Type 2'." .
+
+ct:usesIntervention a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:Intervention .
+
+ct:interventionConcept a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range skos:Concept .
+
+ct:interventionAncestor a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range skos:Concept .
+
+ct:interventionType a owl:ObjectProperty ;
+    rdfs:domain ct:Intervention ; rdfs:range ct:InterventionType .
+
+ct:leadSponsor a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:Organization .
+
+ct:hasSiteIn a owl:ObjectProperty ;
+    rdfs:domain ct:Study ; rdfs:range ct:Country ;
+    rdfs:comment "One per distinct country. Individual sites stay in SQLite." .
+
+# ------------------------------------------------------- Study -> plain values
+
+ct:nctId a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:string ;
+    rdfs:comment "Join key shared with SQLite and ChromaDB." .
+
+ct:sourceHash a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:string ;
+    rdfs:comment "SHA-256 of the normalised source record. Equal hashes mean all three stores are in step." .
+
+ct:acceptsSex a owl:DatatypeProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:string .
+
+ct:minAgeYears a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:decimal ;
+    rdfs:comment "Absent when the source gives no minimum age. Absent does not mean zero." .
+
+ct:maxAgeYears a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:decimal ;
+    rdfs:comment "Absent when the source gives no maximum age, which is about half of studies." .
+
+ct:enrollment a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:integer .
+
+ct:startDate a owl:DatatypeProperty, owl:FunctionalProperty ;
+    rdfs:domain ct:Study ; rdfs:range xsd:date ;
+    rdfs:comment "A month-only source date is stored as the first of that month." .
+
+# ------------------------------------------------------------- Whole graph
+
+ct:sourceFingerprint a owl:DatatypeProperty ;
+    rdfs:domain owl:Ontology ; rdfs:range xsd:string ;
+    rdfs:comment "Hash of every study this graph was built from. Written last, so a half-built graph has none." .
+
+# --------------------------------------------------------- Controlled values
+
+ct:phase-NA a ct:Phase ; rdfs:label "Not applicable" .
+ct:phase-EARLY_PHASE1 a ct:Phase ; rdfs:label "Early Phase 1" .
+ct:phase-PHASE1 a ct:Phase ; rdfs:label "Phase 1" .
+ct:phase-PHASE2 a ct:Phase ; rdfs:label "Phase 2" .
+ct:phase-PHASE3 a ct:Phase ; rdfs:label "Phase 3" .
+ct:phase-PHASE4 a ct:Phase ; rdfs:label "Phase 4" .
+
+# The API has five more statuses (four for expanded access, plus WITHHELD).
+# They are left out because we only load interventional studies.
+ct:status-NOT_YET_RECRUITING a ct:RecruitmentStatus ; rdfs:label "Not yet recruiting" .
+ct:status-RECRUITING a ct:RecruitmentStatus ; rdfs:label "Recruiting" .
+ct:status-ENROLLING_BY_INVITATION a ct:RecruitmentStatus ; rdfs:label "Enrolling by invitation" .
+ct:status-ACTIVE_NOT_RECRUITING a ct:RecruitmentStatus ; rdfs:label "Active, not recruiting" .
+ct:status-COMPLETED a ct:RecruitmentStatus ; rdfs:label "Completed" .
+ct:status-SUSPENDED a ct:RecruitmentStatus ; rdfs:label "Suspended" .
+ct:status-TERMINATED a ct:RecruitmentStatus ; rdfs:label "Terminated" .
+ct:status-WITHDRAWN a ct:RecruitmentStatus ; rdfs:label "Withdrawn" .
+ct:status-UNKNOWN a ct:RecruitmentStatus ; rdfs:label "Unknown" .
+
+ct:type-BEHAVIORAL a ct:InterventionType ; rdfs:label "Behavioral" .
+ct:type-BIOLOGICAL a ct:InterventionType ; rdfs:label "Biological" .
+ct:type-COMBINATION_PRODUCT a ct:InterventionType ; rdfs:label "Combination product" .
+ct:type-DEVICE a ct:InterventionType ; rdfs:label "Device" .
+ct:type-DIAGNOSTIC_TEST a ct:InterventionType ; rdfs:label "Diagnostic test" .
+ct:type-DIETARY_SUPPLEMENT a ct:InterventionType ; rdfs:label "Dietary supplement" .
+ct:type-DRUG a ct:InterventionType ; rdfs:label "Drug" .
+ct:type-GENETIC a ct:InterventionType ; rdfs:label "Genetic" .
+ct:type-PROCEDURE a ct:InterventionType ; rdfs:label "Procedure" .
+ct:type-RADIATION a ct:InterventionType ; rdfs:label "Radiation" .
+ct:type-OTHER a ct:InterventionType ; rdfs:label "Other" .
