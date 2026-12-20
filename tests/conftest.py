@@ -6,7 +6,9 @@ from typing import Any
 import numpy as np
 import pytest
 from numpy.typing import NDArray
+from pydantic import BaseModel
 
+from ctie.agent.schemas import Usage
 from ctie.config import Settings
 from ctie.ingest.transform import parse_study
 from ctie.models import Study
@@ -19,6 +21,26 @@ from ctie.stores.vectors import VectorStore
 ONTOLOGY = Path(__file__).parents[1] / "ontology" / "ctie.ttl"
 
 type RawFactory = Callable[..., dict[str, Any]]
+
+
+USAGE = Usage(llm_calls=1, input_tokens=100, output_tokens=10)
+
+
+class ScriptedModel:
+    """Returns prepared replies in order, and remembers what it was asked."""
+
+    def __init__(self, *replies: dict[str, Any] | Exception) -> None:
+        self.replies = list(replies)
+        self.prompts: list[str] = []
+
+    async def generate[T: BaseModel](
+        self, schema: type[T], system: str, user: str
+    ) -> tuple[T, Usage]:
+        self.prompts.append(user)
+        reply = self.replies.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return schema.model_validate(reply), USAGE
 
 
 class FakeEmbedder:

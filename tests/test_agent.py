@@ -1,0 +1,135 @@
+import asyncio
+from typing import Any
+
+import pytest
+from conftest import USAGE, ScriptedModel
+
+from ctie.agent.graph import TrialAgent
+from ctie.agent.llm import InvalidOutputError, ModelUnavailableError
+from ctie.agent.schemas import AgentResult, DraftAnswer, QueryPlan, Usage
+from ctie.retrieval.search import TrialSearch
+
+DOWN = ModelUnavailableError("down")
+BROKEN = InvalidOutputError("not JSON", USAGE)
+
+
+def ask(search: TrialSearch, question: str, *replies: dict[str, Any] | Exception) -> AgentResult:
+    model = ScriptedModel(*replies)
+    result = asyncio.run(TrialAgent(search, model, passages=4, list_size=2).ask(question))
+    assert not model.replies, "the agent made fewer calls than expected"
+    return result
+
+
+def plan(route: str, query: str | None = None, **filters: Any) -> dict[str, Any]:
+    return {"route": route, "filters": filters, "semantic_query": query}
+
+
+def claim(quote: str, evidence_id: str = "E1") -> dict[str, Any]:
+    citation = {"evidence_id": evidence_id, "quote": quote}
+    return {"answerable": True, "claims": [{"text": "It does.", "citations": [citation]}]}
+
+
+HYBRID = plan("hybrid", "inclusion criteria HbA1c", nct_ids=["NCT00000001"])
+GOOD = claim("“hba1c  >= 7%”")  # curly quotes, case and spacing differ; the words do not
+BAD = claim("HbA1c >= 9%")
+
+
+def test_lists_need_one_call_and_come_from_the_graph(search: TrialSearch) -> None:
+    result = ask(search, "How many phase 3 trials?", plan("structured", phases=["PHASE3"]))
+    assert (result.outcome, result.total_matches, result.usage.llm_calls) == ("answered", 5, 1)
+    assert result.answer.startswith("5 trials match. The newest 2 are:")
+    assert [citation.nct_id for citation in result.citations] == ["NCT00000005", "NCT00000004"]
+
+
+def test_hybrid_answers_are_cited_and_stay_inside_the_filters(search: TrialSearch) -> None:
+    result = ask(search, "Who can join?", HYBRID, GOOD)
+    assert (result.route, result.outcome) == ("hybrid", "answered")
+    assert result.answer == "It does. [E1]"
+    assert {citation.nct_id for citation in result.citations} == {"NCT00000001"}
+    assert result.retrieved == ["NCT00000001"]
+    assert result.usage == Usage(llm_calls=2, input_tokens=200, output_tokens=20)
+
+
+def test_semantic_uses_no_filters(search: TrialSearch) -> None:
+    result = ask(search, "Which need HbA1c?", plan("semantic", "HbA1c criteria"), GOOD)
+    assert (result.route, result.total_matches) == ("semantic", None)
+
+
+def test_a_made_up_quote_gets_one_retry_that_explains_the_problem(search: TrialSearch) -> None:
+    model = ScriptedModel(HYBRID, BAD, GOOD)
+    result = asyncio.run(TrialAgent(search, model).ask("Who can join?"))
+    assert result.outcome == "answered"
+    assert "these words are not in E1" in model.prompts[2]
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        (BAD, BAD),
+        (claim("HbA1c >= 7%", "E99"), claim("7%")),  # unknown source, then a trivial quote
+        (BROKEN, {"answerable": True, "claims": []}),
+        (DOWN,),  # no second try: the client has already retried
+    ],
+)
+def test_unverified_answers_are_never_shown(
+    search: TrialSearch, replies: tuple[dict[str, Any] | Exception, ...]
+) -> None:
+    result = ask(search, "Who can join?", HYBRID, *replies)
+    assert result.outcome == "evidence_only"
+    assert "It does" not in result.answer
+    assert result.citations[0].nct_id == "NCT00000001"
+
+
+def test_the_model_may_say_the_evidence_is_not_enough(search: TrialSearch) -> None:
+    result = ask(search, "What colour is the pill?", HYBRID, {"answerable": False})
+    assert (result.outcome, result.citations) == ("insufficient_evidence", [])
+
+
+def test_no_matches_is_stated_plainly(search: TrialSearch) -> None:
+    result = ask(search, "?", plan("hybrid", "x", conditions=["asthma"], phases=["PHASE1"]))
+    assert (result.outcome, result.total_matches) == ("no_results", 0)
+    assert "conditions = asthma; phases = PHASE1" in result.answer
+
+
+def test_out_of_scope_stops_early(search: TrialSearch) -> None:
+    assert ask(search, "Best pizza?", plan("out_of_scope")).outcome == "out_of_scope"
+
+
+def test_unknown_names_are_searched_by_meaning_and_the_reader_is_told(search: TrialSearch) -> None:
+    result = ask(
+        search,
+        "Phase 3 moon sickness trials",
+        plan("structured", conditions=["Moon sickness"], phases=["PHASE3"]),
+        {"answerable": False},
+    )
+    assert (result.route, result.total_matches) == ("hybrid", 5)
+    assert "Moon sickness" in result.notes[0]
+
+
+def test_trial_numbers_in_the_question_are_always_used(search: TrialSearch) -> None:
+    result = ask(search, "Tell me about nct00000003", plan("semantic", "trial"), DOWN)
+    assert result.applied_filters.nct_ids == ["NCT00000003"]
+    assert result.retrieved == ["NCT00000003"]
+
+
+def test_planning_failures_fall_back_to_search_by_meaning(search: TrialSearch) -> None:
+    retried = ask(search, "asthma", BROKEN, plan("out_of_scope"))
+    assert retried.outcome == "out_of_scope"
+    fallback = ask(search, "asthma", BROKEN, BROKEN, {"answerable": False})
+    assert (fallback.route, fallback.outcome) == ("semantic", "insufficient_evidence")
+    assert ask(search, "asthma", DOWN).outcome == "evidence_only"
+
+
+def test_plans_correct_small_contradictions() -> None:
+    assert QueryPlan.model_validate(plan("hybrid", "x")).route == "semantic"
+    assert QueryPlan.model_validate(plan("semantic", "x", phases=["PHASE1"])).route == "hybrid"
+
+
+def test_claims_must_have_citations() -> None:
+    with pytest.raises(ValueError, match="citations"):
+        DraftAnswer.model_validate({"answerable": True, "claims": [{"text": "x", "citations": []}]})
+
+
+def test_cost() -> None:
+    usage = Usage(input_tokens=1_000_000, output_tokens=100_000)
+    assert usage.cost_usd(0.30, 2.50) == pytest.approx(0.55)
