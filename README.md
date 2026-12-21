@@ -40,7 +40,7 @@ The whole system, with `gemini-3.5-flash-lite`, on 150 benchmark questions:
 | Mean response time | about 2.4 s | 4.94 s |
 | Mean cost per question | under $0.003 | $0.0014 |
 
-Only the cost target is met. Questions with exact answers do best: 56 of 60 are exactly right, and they take about 2 seconds. The slow and difficult part is questions about meaning.
+Only the cost target is met. Three improvements made after this run raised the hit rate on the tuning questions, but the full benchmark has not been repeated yet. Questions with exact answers do best: 56 of 60 are exactly right, and they take about 2 seconds. The slow and difficult part is questions about meaning.
 
 To see what the graph adds, this is search on its own, with the right filters given:
 

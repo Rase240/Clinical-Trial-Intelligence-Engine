@@ -15,7 +15,7 @@ Two things were measured separately: search on its own, with the right filters g
 | Response time | about 2.4 s | **4.94 s** on average, median 4.70 s: missed |
 | Cost per question | under $0.003 | **$0.0014**: met |
 
-These are for the whole system with `gemini-3.5-flash-lite`, on all 150 questions.
+These are for the whole system with `gemini-3.5-flash-lite`, on all 150 questions. The system has changed since: see [After this run](#after-this-run).
 
 ## The whole system
 
@@ -36,7 +36,7 @@ The hit rate is 86.4% on the 103 tuning questions and 89.4% on the 47 held-back 
 
 The first full run showed that Gemini often put a condition or treatment into the filters under a slightly wrong name. That hid the right trial completely.
 
-- **Names are now a hint, not a wall.** Each question with a name in its filters is searched twice: with every filter, and with only the hard facts such as phase, status and country. Each search uses both Gemini's phrase and the user's own words, and the lists are merged.
+- **Names became a hint, not a wall.** Each question with a name in its filters was searched twice: with every filter, and with only the hard facts such as phase, status and country. Each search used both Gemini's phrase and the user's own words, and the lists were merged.
 - **Clearer instructions for lists.** Questions such as "Which trials study X?" were sometimes answered with a few examples instead of the full list. All 60 exact questions now take the right route; before, 57 did.
 
 On the 62 tuning questions about meaning, with the same plans, one search found 61.3%, two found 74.2%, and all four found 79.0%.
@@ -46,13 +46,26 @@ On the 62 tuning questions about meaning, with the same plans, one search found 
 - **The 60 exact questions** are graded by code, not by a model: 56 are exactly right, up from 53. The other four are each wrong by one trial.
 - **Of the 90 written questions,** 12 got "the evidence is not enough" and count as wrong. The other 78 need the grading model. It has graded 13, and accepted all 13. That sample is small, and it is simply the first ones in the file, all about meaning, so it says little about the rest.
 - **Quotes:** in those 13 answers, 19 of 24 claims were judged to be supported by their quotes. That is a weak point, although the sample is small. Every quote is real, because code checks that. The other 5 claims were judged to go further than their quote.
-- **Right route chosen:** 83.3%. Nearly all the misses are questions about meaning where Gemini added a filter as well. That is not always harmful, because the names are now only a hint.
+- **Right route chosen:** 83.3%. Nearly all the misses are questions about meaning where Gemini added a filter as well. That is not always harmful, because the names were only a hint.
 
 ### Why it is slow
 
 Gemini takes most of the time. In ten answers timed step by step, planning took 1 to 4 seconds and writing took 2 to 6. Gemini's speed also changes during the day, and the first version's run was in the early morning (mean 2.86 s) while most written answers here were made in the afternoon. The two times are therefore not a fair comparison.
 
 The merged search is responsible for part of it. It took about 1.1 s on average. Sending both wordings to the database together brought that down to 0.7 s with identical results, but that came after this run, so the times above do not include it.
+
+### After this run
+
+The missed targets led to three changes: Gemini also writes each question in medical words, guessed names no longer limit a search by meaning, and every trial found comes with its aim and main outcomes. They have been checked only on the 62 tuning questions about meaning, with real Gemini answers:
+
+| | This run | After the changes |
+| --- | --- | --- |
+| Right trial in the top five | 48 (77.4%) | 53 (85.5%) |
+| Answered "the evidence is not enough" | 9 | 3 |
+
+The search method was chosen by comparing several on these same questions, so expect somewhat less elsewhere. The new answers have not been graded. Of the 41 tuning questions with exact answers, 37 were exactly right against 38 before. The difference is one extra trial in one answer.
+
+**The full 150 questions have not been run again yet,** so every other number on this page is from before these changes.
 
 ## Search on its own
 
@@ -137,6 +150,6 @@ uv run ctie evaluate
 uv run ctie evaluate --answers
 ```
 
-The first needs no key. The second needs `GOOGLE_API_KEY`, and writes every answer and grade to `evaluation/results/` so that you can check the grader. If a question appears twice in that file, the later line counts.
+The first needs no key. The second needs `GOOGLE_API_KEY`, and writes every answer and grade to `evaluation/results/` so that you can check the grader. The run on this page is saved there under its date. If a question appears twice in that file, the later line counts.
 
 A free key runs out before the end. In December 2026 it allowed 500 requests a day for `gemini-3.5-flash-lite` and 20 a day for `gemini-helium`, the grader. Run the same command again the next day: saved answers are kept, and only the missing grades are asked for.

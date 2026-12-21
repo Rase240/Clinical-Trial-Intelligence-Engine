@@ -46,7 +46,7 @@ flowchart LR
 1. FastAPI validates the request.
 2. Gemini turns the question into a small typed plan: route, filters, and search text.
 3. Our code, not Gemini, turns the filters into SPARQL.
-4. Depending on the route, the system queries the graph, the vectors, or the graph first and then the vectors, once within the matching trials and once without the names of conditions and treatments.
+4. Depending on the route, the system queries the graph, the vectors, or the graph first and then the vectors, within the trials that fit the hard facts in the plan.
 5. The results become a numbered evidence list: `E1`, `E2`, and so on.
 6. Gemini writes an answer using only that evidence and cites the numbers.
 7. Our code checks every citation. A bad answer gets one retry, then a safe fallback.
@@ -243,8 +243,8 @@ Key decisions:
 - **Gemini never writes SPARQL.** It fills in a typed form and our code builds the query. This rules out invalid queries and query injection, and makes routing easy to test.
 - **The database does the counting.** Totals come from SPARQL. Language models count unreliably.
 - **Simple lists skip the second Gemini call.** "List recruiting Phase 3 trials" is formatted from the graph directly, which is cheaper, faster, and cannot be hallucinated.
-- **Facts are never loosened; names are.** A phase, status or country is a fact, so every trial used in an answer has to match it. The name of a condition or treatment is Gemini's guess at the sponsor's wording, and one wrong guess would hide the right trial. So questions about meaning are searched both with and without the names. If no trial matches every filter, the answer says so.
-- **Several searches are merged by position.** Up to four lists come back: two scopes, each searched with Gemini's phrase and with the user's own words. They are combined with reciprocal rank fusion, where a passage scores 1 / (60 + position) in each list. It needs no tuning and no comparison of raw similarity scores. Lists and counts never use this; they come only from the graph.
+- **Facts are never loosened; names are.** A phase, status or country is a fact, so every trial used in an answer has to match it. The name of a condition or treatment is Gemini's guess at the sponsor's wording, and one wrong guess would hide the right trial. So questions about meaning are searched without the names, and the search text carries them instead. There is one exception: if the names match four trials or fewer, those trials are searched on their own as well, because search by meaning is poor at rare names such as `AZD1390`. If no trial matches every filter, the answer says so.
+- **Several searches are merged by position.** The same trials are searched with three texts: Gemini's short phrase, the user's own words, and one sentence that Gemini writes in the medical language of a trial record. The lists are combined with reciprocal rank fusion, where a passage scores 1 / (60 + position) in each list. It needs no tuning and no comparison of raw similarity scores. Lists and counts never use this; they come only from the graph.
 - **Trial text is treated as data.** Sponsors write it, so it could contain text that looks like instructions. The prompt separates evidence from instructions, and the citation check is ordinary code that such text cannot influence.
 
 ### Plan schema
@@ -254,6 +254,7 @@ class QueryPlan(BaseModel):
     route: Literal["structured", "semantic", "hybrid", "out_of_scope"]
     filters: TrialFilters
     semantic_query: str | None = None
+    record_text: str | None = None  # the question in the words a sponsor would use
 ```
 
 `TrialFilters` holds trial numbers, conditions, interventions and their types, phases, statuses, countries, sponsors, age range, sex, minimum enrollment, and start years. The full definition is in [`filters.py`](../src/ctie/retrieval/filters.py).
@@ -402,7 +403,9 @@ These were run before building, to check that the design could work.
 | Breast cancer trials without MeSH terms were missed | Only the exact search words were compared with the sponsor's wording | Well-supported aliases are compared too |
 | Under load, a request could receive another request's rows | Threads shared a SQLite connection, and Python reuses prepared statements | Reads take turns behind a lock, and a test covers it |
 | The container could not download its model | The file system is read-only and the download needs a cache folder | The cache now lives in the temporary folder |
-| The right trial was often missing when Gemini chose the filters | It gave a condition or treatment a slightly wrong name, and the filter removed the trial | Search without the names as well, and merge the results |
+| The right trial was often missing when Gemini chose the filters | It gave a condition or treatment a slightly wrong name, and the filter removed the trial | Do not filter by those names when searching by meaning |
+| Everyday words missed the right trial | A question says "faster recovery programme" where a record says "enhanced recovery after surgery" | Gemini also writes the question in medical words, in the same call as the plan |
+| Gemini had the right trial but said the evidence was not enough | It saw the passages closest in meaning, not the main outcomes or the aim | Every trial found now comes with its official title, main outcomes and a short summary |
 | Merging made the search step more than twice as slow | The same trial filter was applied once for each wording | Both wordings now go to the database in one query |
 | A Google outage counted as a wrong answer in the benchmark | A failed call looked the same as a bad answer | Those questions are left out and asked again on the next run |
 | 85 pieces of stored text still contained codes such as `&lt;` | Some records were escaped more than once | Unescaping repeats until nothing changes |
