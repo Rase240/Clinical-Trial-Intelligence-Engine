@@ -83,12 +83,14 @@ class Citation(BaseModel):
 
 class Usage(BaseModel):
     llm_calls: int = 0
+    failed_calls: int = 0  # Gemini could not be reached, even after retries
     input_tokens: int = 0
     output_tokens: int = 0
 
     def __add__(self, other: "Usage") -> "Usage":
         return Usage(
             llm_calls=self.llm_calls + other.llm_calls,
+            failed_calls=self.failed_calls + other.failed_calls,
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
         )

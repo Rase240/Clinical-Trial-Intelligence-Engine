@@ -147,7 +147,7 @@ class TrialAgent:
         except InvalidOutputError as error:
             return None, [f"The reply did not fit the schema: {error}"], error.usage
         except ModelUnavailableError:
-            return None, [], Usage(llm_calls=1)
+            return None, [], Usage(llm_calls=1, failed_calls=1)
         return reply, [], usage
 
     async def _plan(self, state: AgentState) -> AgentState:

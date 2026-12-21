@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 from ctie.agent.graph import TrialAgent
 from ctie.agent.llm import InvalidOutputError, LanguageModel, ModelUnavailableError
-from ctie.agent.schemas import AgentResult, Outcome, Route
+from ctie.agent.schemas import Outcome, Route
 from ctie.config import Settings
 from ctie.evaluation.benchmark import BenchmarkQuestion
 from ctie.evaluation.retrieval import TOP, percent
@@ -53,6 +53,9 @@ class AnswerScore(BaseModel):
     latency_ms: int
     cost_usd: float
     llm_calls: int
+    quotes: list[str] | None = Field(
+        default=None, description="Saved so that an answer can be graded later."
+    )
 
 
 def _expected_route(question: BenchmarkQuestion) -> str:
@@ -62,15 +65,14 @@ def _expected_route(question: BenchmarkQuestion) -> str:
 
 
 async def _judge(
-    judge: LanguageModel, question: BenchmarkQuestion, result: AgentResult
+    judge: LanguageModel, question: BenchmarkQuestion, answer: str, quotes: list[str]
 ) -> Grade | None:
-    claims = result.answer.splitlines()
-    quotes = "\n".join(f'[{c.evidence_id}] {c.title}: "{c.quote}"' for c in result.citations)
+    claims = answer.splitlines()
     numbered = "\n".join(f"{number}. {claim}" for number, claim in enumerate(claims, start=1))
     prompt = (
         f"Question: {question.question}\n\nReference answer ({', '.join(question.gold)}): "
         f"{question.answer_key}\n\nAnswer to grade, as numbered claims:\n{numbered}"
-        f"\n\nQuotes:\n{quotes}"
+        "\n\nQuotes:\n" + "\n".join(quotes)
     )
     try:
         grade, _ = await judge.generate(Grade, _JUDGE_SYSTEM, prompt)
@@ -86,11 +88,15 @@ async def score_answer(
     settings: Settings,
     question: BenchmarkQuestion,
     key: set[str],
-) -> AnswerScore:
+) -> AnswerScore | None:
+    """None means Gemini could not be reached, which says nothing about how good the system is."""
     started = time.perf_counter()
     result = await agent.ask(question.question)
     latency_ms = round((time.perf_counter() - started) * 1000)
+    if result.usage.failed_calls:
+        return None
 
+    quotes = [f'[{c.evidence_id}] {c.title}: "{c.quote}"' for c in result.citations]
     correct: bool | None
     unsupported: int | None = 0
     reason = ""
@@ -103,7 +109,7 @@ async def score_answer(
     else:
         hit = bool(set(result.retrieved[:TOP]) & set(question.gold))
         if result.outcome == "answered":
-            grade = await _judge(judge, question, result)
+            grade = await _judge(judge, question, result.answer, quotes)
             correct = grade.correct if grade else None
             unsupported = len(set(grade.unsupported_claims)) if grade else None
             reason = grade.reason if grade else "not graded"
@@ -127,6 +133,23 @@ async def score_answer(
         latency_ms=latency_ms,
         cost_usd=result.usage.cost_usd(settings.llm_input_price, settings.llm_output_price),
         llm_calls=result.usage.llm_calls,
+        quotes=quotes,
+    )
+
+
+async def _grade_saved(
+    judge: LanguageModel, question: BenchmarkQuestion, score: AnswerScore
+) -> AnswerScore:
+    """Grade an answer that was saved while the judge could not be reached."""
+    grade = await _judge(judge, question, score.answer, score.quotes or [])
+    if grade is None:
+        return score
+    return score.model_copy(
+        update={
+            "correct": grade.correct,
+            "unsupported": len(set(grade.unsupported_claims)),
+            "reason": grade.reason,
+        }
     )
 
 
@@ -139,7 +162,11 @@ async def evaluate_answers(
     results_path: Path,
     pause_seconds: float,
 ) -> list[AnswerScore]:
-    """One question at a time, saving each result, so a stopped run can carry on."""
+    """One question at a time, saving each result, so a stopped run can carry on.
+
+    Answers that were never graded are tried again. The file only grows: when a question
+    appears twice, the later line counts.
+    """
     done: dict[str, AnswerScore] = {}
     if results_path.exists():
         for line in results_path.read_text(encoding="utf-8").splitlines():
@@ -148,15 +175,31 @@ async def evaluate_answers(
     results_path.parent.mkdir(parents=True, exist_ok=True)
     with results_path.open("a", encoding="utf-8", newline="\n") as file:
         for question in questions:
-            if question.id in done:
+            saved = done.get(question.id)
+            if saved is not None and saved.correct is not None:
                 continue
-            key = keys.get(question.id, set())
-            score = await score_answer(agent, judge, settings, question, key)
+            if saved is not None and saved.quotes is not None:
+                score = await _grade_saved(judge, question, saved)
+                if score.correct is None:
+                    continue
+            else:
+                key = keys.get(question.id, set())
+                answered = await score_answer(agent, judge, settings, question, key)
+                if answered is None:
+                    log.warning("not_answered", question=question.id)
+                    continue
+                score = answered
             done[question.id] = score
             file.write(score.model_dump_json() + "\n")
             file.flush()
             log.info("scored", question=question.id, correct=score.correct, ms=score.latency_ms)
             await asyncio.sleep(pause_seconds)
+    missing = [question.id for question in questions if question.id not in done]
+    if missing:
+        raise ModelUnavailableError(
+            f"Gemini could not be reached for {len(missing)} questions. The other answers are "
+            "saved: run the same command again to finish."
+        )
     return [done[question.id] for question in questions]
 
 

@@ -2,6 +2,7 @@ import asyncio
 from pathlib import Path
 from typing import Any
 
+import pytest
 from conftest import ScriptedModel
 
 from ctie.agent.graph import TrialAgent
@@ -80,3 +81,31 @@ def test_wrong_and_ungraded_answers(
     scores = run(search, settings, tmp_path / "a.jsonl", [wrong_plan, OPEN_PLAN, ANSWER], [down])
     assert [score.correct for score in scores] == [False, None]
     assert "2 questions, 1 graded" in answers_table(scores)
+
+
+def test_ungraded_answers_are_graded_later_without_asking_again(
+    search: TrialSearch, settings: Settings, tmp_path: Path
+) -> None:
+    path = tmp_path / "answers.jsonl"
+    down = ModelUnavailableError("daily limit")
+    first = run(search, settings, path, [LIST_PLAN, OPEN_PLAN, ANSWER], [down])
+    assert [score.correct for score in first] == [True, None]
+    assert run(search, settings, path, [], [down]) == first  # still down: nothing changes
+
+    grade = {"correct": True, "unsupported_claims": [], "reason": "fine"}
+    later = run(search, settings, path, [], [grade])  # only the judge is called
+    assert [score.correct for score in later] == [True, True]
+    assert (later[1].answer, later[1].latency_ms) == (first[1].answer, first[1].latency_ms)
+    assert run(search, settings, path, [], []) == later
+
+
+def test_an_outage_is_not_scored_as_a_wrong_answer(
+    search: TrialSearch, settings: Settings, tmp_path: Path
+) -> None:
+    path = tmp_path / "answers.jsonl"
+    down = ModelUnavailableError("busy")
+    with pytest.raises(ModelUnavailableError, match="1 questions"):
+        run(search, settings, path, [LIST_PLAN, OPEN_PLAN, down], [])
+    grade = {"correct": True, "unsupported_claims": [], "reason": "fine"}
+    later = run(search, settings, path, [OPEN_PLAN, ANSWER], [grade])
+    assert [score.correct for score in later] == [True, True]
