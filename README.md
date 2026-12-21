@@ -1,5 +1,7 @@
 # Clinical Trial Intelligence Engine
 
+[![Checks](https://github.com/Rase240/Clinical-Trial-Intelligence-Engine/actions/workflows/checks.yml/badge.svg)](https://github.com/Rase240/Clinical-Trial-Intelligence-Engine/actions/workflows/checks.yml)
+
 Ask questions about clinical trials in plain language and get answers that cite their sources.
 
 Some questions need exact filters ("recruiting Phase 3 asthma trials in Spain"). Others are about meaning ("trials that help people feel less afraid of falling"). Many are both. This project answers the first kind with a knowledge graph, the second with vector search, and the third by combining them. Every sentence that Gemini writes must carry a quote, and ordinary code checks that the quote really is in the trial record.
@@ -165,6 +167,8 @@ uv run pytest
 uv run ruff check
 uv run mypy
 ```
+
+GitHub runs the same checks on every push. The tests use a stand-in for the search model and for Gemini, so they need no key and no data.
 
 | Folder | What is in it |
 | --- | --- |
