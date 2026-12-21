@@ -213,9 +213,15 @@ def answers_table(scores: list[AnswerScore]) -> str:
     latency = sorted(s.latency_ms / 1000 for s in scores)
     p95 = latency[min(len(latency) - 1, round(0.95 * len(latency)))]
     supported = f"{100 * (1 - unsupported / claims):.1f}% of {claims} claims" if claims else "-"
+    right = sum(bool(s.correct) for s in graded)
+    accuracy = percent([bool(s.correct) for s in graded])
+    if ungraded := len(scores) - len(graded):
+        # Which answers have a grade is not random, so their average alone would mislead.
+        lowest, highest = right / len(scores), (right + ungraded) / len(scores)
+        accuracy = f"between {lowest:.1%} and {highest:.1%} ({ungraded} answers not graded)"
     rows = [
         ("Top-5 hit rate", percent([s.hit for s in scores]), "89%"),
-        ("Answer accuracy", percent([bool(s.correct) for s in graded]), "91%"),
+        ("Answer accuracy", accuracy, "91%"),
         ("Claims supported by their quotes", supported, "report it"),
         ("Right route chosen", percent([s.route_correct for s in scores]), "report it"),
         ("Mean latency", f"{statistics.fmean(latency):.2f} s", "about 2.4 s"),

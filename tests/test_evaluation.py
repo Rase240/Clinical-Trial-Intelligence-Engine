@@ -81,6 +81,7 @@ def test_wrong_and_ungraded_answers(
     scores = run(search, settings, tmp_path / "a.jsonl", [wrong_plan, OPEN_PLAN, ANSWER], [down])
     assert [score.correct for score in scores] == [False, None]
     assert "2 questions, 1 graded" in answers_table(scores)
+    assert "between" in answers_table(scores) and "(1 answers not graded)" in answers_table(scores)
 
 
 def test_ungraded_answers_are_graded_later_without_asking_again(
