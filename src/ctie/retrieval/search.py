@@ -1,6 +1,7 @@
 """The three kinds of search: exact filters, meaning, and both together."""
 
-from collections import Counter
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 
 from pydantic import BaseModel
 
@@ -12,6 +13,11 @@ from ctie.retrieval.filters import MatchedTerms, TrialFilters, build_query
 from ctie.stores.graph import GraphStore
 from ctie.stores.sqlite import StudyStore
 from ctie.stores.vectors import VectorStore
+
+# Reciprocal rank fusion: a passage scores 1 / (60 + position) in each list it appears in.
+# 60 is the usual value. It stops first place in one list from beating a good place in both.
+_FUSION = 60
+_CANDIDATES = 30
 
 
 class IndexNotReadyError(RuntimeError):
@@ -72,6 +78,32 @@ class TrialSearch:
             if len(passages) == limit:
                 break
         return passages
+
+    def find_passages_in(
+        self, searches: Sequence[tuple[str, list[str] | None]], limit: int, per_trial: int = 2
+    ) -> list[Passage]:
+        """Run several (query, trials) searches and merge them, best first."""
+        if len(searches) == 1:
+            query, nct_ids = searches[0]
+            return self.find_passages(query, limit, nct_ids, per_trial)
+        scopes = [nct_ids for _, nct_ids in searches if nct_ids is not None]
+        if len(scopes) == len(searches) and len(set().union(*scopes)) * per_trial < limit:
+            per_trial = limit  # the same exception as in find_passages
+        scores: defaultdict[str, float] = defaultdict(float)
+        found: dict[str, Passage] = {}
+        for query, nct_ids in searches:
+            for rank, passage in enumerate(self.find_passages(query, _CANDIDATES, nct_ids), 1):
+                scores[passage.chunk.chunk_id] += 1 / (_FUSION + rank)
+                found[passage.chunk.chunk_id] = passage
+
+        merged: list[Passage] = []
+        used: Counter[str] = Counter()
+        for chunk_id in sorted(scores, key=lambda chunk_id: -scores[chunk_id]):
+            nct_id = found[chunk_id].chunk.nct_id
+            if used[nct_id] < per_trial:
+                used[nct_id] += 1
+                merged.append(found[chunk_id])
+        return merged[:limit]
 
     def get_trials(self, nct_ids: list[str]) -> dict[str, Study]:
         return self._store.get_many(nct_ids)

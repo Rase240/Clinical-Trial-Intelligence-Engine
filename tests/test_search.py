@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Callable
 from typing import Any
 
@@ -119,3 +120,15 @@ def test_passages_stay_within_the_given_trials(search: TrialSearch) -> None:
 def test_bad_filters_are_rejected(filters: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         TrialFilters.model_validate(filters)
+
+
+def test_merged_searches_stay_inside_their_trials(search: TrialSearch) -> None:
+    one = [("inclusion", ["NCT00000003"]), ("exclusion", ["NCT00000003"])]
+    passages = search.find_passages_in(one, limit=4)
+    # With a single trial to look in, the limit of two passages per trial does not apply.
+    assert len(passages) > 2
+    assert {passage.chunk.nct_id for passage in passages} == {"NCT00000003"}
+    assert len({passage.chunk.chunk_id for passage in passages}) == len(passages)
+
+    everywhere = search.find_passages_in([("inclusion", None), ("exclusion", None)], limit=15)
+    assert max(Counter(passage.chunk.nct_id for passage in everywhere).values()) == 2

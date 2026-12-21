@@ -38,6 +38,7 @@ class AgentState(TypedDict, total=False):
     model_down: bool
     terms: MatchedTerms
     matching: list[str] | None  # None means "no filter was used", [] means "nothing matched"
+    searches: list[tuple[str, list[str] | None]]  # what to look for, and in which trials
     evidence: list[Evidence]
     draft: DraftAnswer | None
     problems: list[str]
@@ -118,9 +119,9 @@ class TrialAgent:
     def _after_graph_search(
         state: AgentState,
     ) -> Literal["no_results", "list_trials", "vector_search"]:
-        if state["matching"] == []:
-            return "no_results"
-        return "list_trials" if state["plan"].route == "structured" else "vector_search"
+        if state["plan"].route == "structured":
+            return "list_trials" if state["matching"] else "no_results"
+        return "vector_search" if state["searches"] else "no_results"
 
     @staticmethod
     def _after_vector_search(state: AgentState) -> Literal["generate", "evidence_only"]:
@@ -165,7 +166,12 @@ class TrialAgent:
             plan = QueryPlan(route="semantic", semantic_query=question[:500])
             notes.append("The question could not be analysed, so it was searched by meaning only.")
         plan = _with_trial_numbers(plan, question)
-        log.info("planned", route=plan.route, filters=describe_filters(plan.filters))
+        log.info(
+            "planned",
+            route=plan.route,
+            filters=describe_filters(plan.filters),
+            query=plan.semantic_query,
+        )
         return {"plan": plan, "model_down": model_down, "usage": usage, "notes": notes}
 
     async def _graph_search(self, state: AgentState) -> AgentState:
@@ -177,7 +183,10 @@ class TrialAgent:
             if not match.found
         ]
         if not unknown:
-            return {"matching": result.nct_ids, "terms": result.terms}
+            found: AgentState = {"matching": result.nct_ids, "terms": result.terms}
+            if plan.route == "hybrid":
+                found |= await self._choose_searches(plan, result.nct_ids, state["question"])
+            return found
 
         # A name we cannot match exactly can still be searched by meaning. Say that we did so.
         filters = plan.filters.model_copy(
@@ -200,13 +209,45 @@ class TrialAgent:
             result = await asyncio.to_thread(self._search.filter_trials, filters)
             changes["matching"] = result.nct_ids
             changes["terms"] = result.terms
-        return changes
+        chosen = await self._choose_searches(
+            changes["plan"], changes["matching"], state["question"]
+        )
+        changes["notes"] += chosen.pop("notes", [])
+        return changes | chosen
+
+    async def _choose_searches(
+        self, plan: QueryPlan, matching: list[str] | None, question: str
+    ) -> AgentState:
+        """Search the trials that match the plan, and also search without the names in it.
+
+        A phase or a status is a fact. The name of a condition is a guess at how the sponsor
+        described it, and one wrong guess would hide the right trial completely.
+        """
+        scopes = [matching]
+        if plan.filters.conditions or plan.filters.interventions:
+            facts = plan.filters.without_names()
+            wider = None
+            if not facts.is_empty():
+                wider = (await asyncio.to_thread(self._search.filter_trials, facts)).nct_ids
+            scopes.append(wider)
+        searches = [
+            (query, nct_ids)
+            for nct_ids in scopes
+            if nct_ids != []
+            for query in _phrasings(plan, question)
+        ]
+        notes = []
+        if matching == [] and searches:
+            notes.append(
+                "No trial matches every filter, so the conditions and treatments were "
+                "searched by meaning instead."
+            )
+        return {"searches": searches, "notes": notes}
 
     async def _vector_search(self, state: AgentState) -> AgentState:
-        query = state["plan"].semantic_query or state["question"]
-        passages = await asyncio.to_thread(
-            self._search.find_passages, query, self._passages, state.get("matching")
-        )
+        everywhere = [(query, None) for query in _phrasings(state["plan"], state["question"])]
+        searches = state.get("searches") or everywhere
+        passages = await asyncio.to_thread(self._search.find_passages_in, searches, self._passages)
         nct_ids = list({passage.chunk.nct_id for passage in passages})
         studies = await asyncio.to_thread(self._search.get_trials, nct_ids)
         return {"evidence": build_evidence(passages, studies)}
@@ -237,8 +278,8 @@ class TrialAgent:
         notes = []
         if matching is not None and len(matching) > used:
             notes.append(
-                f"{len(matching):,} trials match the filters. "
-                f"This answer is based on the {used} closest to the question."
+                f"{len(matching):,} trials match every filter. "
+                f"This answer is based on the {used} trials closest to the question."
             )
         return {
             "answer": render_answer(draft),
@@ -303,6 +344,12 @@ class TrialAgent:
             "outcome": "evidence_only",
             "citations": [cite(item, " ".join(item.text.split())[:200]) for item in best.values()],
         }
+
+
+def _phrasings(plan: QueryPlan, question: str) -> list[str]:
+    """Search with the planner's phrase and the user's own words. Each finds trials that the
+    other misses."""
+    return list(dict.fromkeys([plan.semantic_query or question, question]))
 
 
 def _with_trial_numbers(plan: QueryPlan, question: str) -> QueryPlan:

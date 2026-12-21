@@ -86,9 +86,28 @@ def test_the_model_may_say_the_evidence_is_not_enough(search: TrialSearch) -> No
 
 
 def test_no_matches_is_stated_plainly(search: TrialSearch) -> None:
-    result = ask(search, "?", plan("hybrid", "x", conditions=["asthma"], phases=["PHASE1"]))
-    assert (result.outcome, result.total_matches) == ("no_results", 0)
-    assert "conditions = asthma; phases = PHASE1" in result.answer
+    for route in ("structured", "hybrid"):
+        filters = {"conditions": ["asthma"], "phases": ["EARLY_PHASE1"]}
+        result = ask(search, "?", plan(route, "x", **filters))
+        assert (result.outcome, result.total_matches) == ("no_results", 0)
+        assert "conditions = asthma; phases = EARLY_PHASE1" in result.answer
+
+
+def test_a_wrong_name_does_not_hide_the_right_trial(search: TrialSearch) -> None:
+    """Trial 1 needs HbA1c but is not an asthma trial, so the plan's filters exclude it."""
+    wrong = plan("hybrid", "HbA1c", conditions=["asthma"], nct_ids=["NCT00000001"])
+    result = ask(search, "Which need HbA1c?", wrong, GOOD)
+    assert (result.outcome, result.total_matches) == ("answered", 0)
+    assert result.retrieved == ["NCT00000001"]
+    assert "No trial matches every filter" in result.notes[0]
+
+
+def test_facts_are_never_relaxed(search: TrialSearch) -> None:
+    named = plan("hybrid", "inhaler", conditions=["asthma"], phases=["PHASE3"])
+    result = ask(search, "Phase 3 asthma inhaler?", named, {"answerable": False})
+    phase_3 = ask(search, "Phase 3?", plan("structured", phases=["PHASE3"]))
+    assert result.retrieved
+    assert set(result.retrieved) <= set(phase_3.retrieved)
 
 
 def test_out_of_scope_stops_early(search: TrialSearch) -> None:
