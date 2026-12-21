@@ -65,6 +65,8 @@ The missed targets led to three changes: Gemini also writes each question in med
 
 The search method was chosen by comparing several on these same questions, so expect somewhat less elsewhere. The new answers have not been graded. Of the 41 tuning questions with exact answers, 37 were exactly right against 38 before. The difference is one extra trial in one answer.
 
+Search is also faster. On the same tuning questions, everything except Gemini now takes 0.53 s on average, down from 1.02 s just before. Searching within filtered trials was the slow part: comparing vectors in memory replaced Chroma's own filter, and the two filter lookups now run at the same time. The new search is exact where Chroma's is approximate, and it found the right trial for 54 of the 62 questions when repeated with the same plans.
+
 **The full 150 questions have not been run again yet,** so every other number on this page is from before these changes.
 
 ## Search on its own

@@ -161,6 +161,8 @@ One collection, `trial_chunks`, using cosine distance.
 | `nct_id`, `section`, `status`, `source_hash`, `text_hash` | Text metadata |
 | `phases`, `condition_ids` | List metadata, omitted when empty because Chroma rejects empty lists |
 
+**Two ways to search.** Chroma searches the whole collection in about 12 ms by following links between similar vectors, which is approximate. When filters apply, `VectorStore` compares the query with every vector of the allowed trials instead, using a copy of the vectors in memory (119 MB). That is exact and takes tens of milliseconds. Chroma's own filter took 784 ms on average for the same searches, because it does not suit filters that allow thousands of trials. The copy is saved as `table.npz` beside the collection, and is deleted whenever a vector changes. At millions of chunks it would no longer fit, and a vector database server with proper filtered search would replace it.
+
 The chunk text stays in SQLite only, so there is no second copy that could differ. Comparing `text_hash` shows which chunks changed, so re-indexing embeds only those.
 
 **Chunking.** Each study is split by section: `description`, `eligibility_inclusion`, `eligibility_exclusion`, and `interventions_outcomes`. Criteria that are not under either heading go into a fifth section, `eligibility`, rather than being guessed. Within a section, whole paragraphs and bullets are packed up to 400 tokens. The embedding model ignores anything past 512, so this leaves room for a short header with the study title and section name. The header tells the model what a lone bullet like "HbA1c above 10%" belongs to.
@@ -407,6 +409,7 @@ These were run before building, to check that the design could work.
 | Everyday words missed the right trial | A question says "faster recovery programme" where a record says "enhanced recovery after surgery" | Gemini also writes the question in medical words, in the same call as the plan |
 | Gemini had the right trial but said the evidence was not enough | It saw the passages closest in meaning, not the main outcomes or the aim | Every trial found now comes with its official title, main outcomes and a short summary |
 | Merging made the search step more than twice as slow | The same trial filter was applied once for each wording | Both wordings now go to the database in one query |
+| Searching within filtered trials took most of a second | Chroma checks a long list of allowed trials slowly | Those searches compare vectors in memory instead, which is also exact |
 | A Google outage counted as a wrong answer in the benchmark | A failed call looked the same as a bad answer | Those questions are left out and asked again on the next run |
 | 85 pieces of stored text still contained codes such as `&lt;` | Some records were escaped more than once | Unescaping repeats until nothing changes |
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 from conftest import FakeEmbedder, RawFactory
 
@@ -37,6 +38,44 @@ def test_index_then_search(stores: tuple[StudyStore, VectorStore], embedder: Fak
     together = [[chunk_id for chunk_id, _ in found] for found in vectors.search(both, limit=3)]
     one_by_one = [[chunk_id for chunk_id, _ in vectors.search([v], limit=3)[0]] for v in both]
     assert together == one_by_one
+
+
+def test_search_within_some_trials_is_exact(
+    stores: tuple[StudyStore, VectorStore], embedder: FakeEmbedder
+) -> None:
+    store, vectors = stores
+    build_vector_index(store, vectors, embedder, batch_size=8)
+    query = embedder.embed_query("asthma eligibility")
+    everything = vectors.search([query], limit=10)[0]
+    [within] = vectors.search([query], limit=10, nct_ids=["NCT00000001", "NCT00000002"])
+    assert dict(within) == pytest.approx(dict(everything), abs=1e-5)
+    similarities = [similarity for _, similarity in within]
+    assert similarities == sorted(similarities, reverse=True)
+
+    assert len(vectors.search([query], limit=1, nct_ids=["NCT00000002"])[0]) == 1
+    assert vectors.search([query, query], limit=5, nct_ids=["NCT99999999"]) == [[], []]
+
+
+def test_the_saved_table_is_reused_until_the_vectors_change(
+    stores: tuple[StudyStore, VectorStore], embedder: FakeEmbedder, tmp_path: Path
+) -> None:
+    store, vectors = stores
+    build_vector_index(store, vectors, embedder, batch_size=8)
+    path = tmp_path / "vectors" / "table.npz"
+    first = vectors.load()
+    assert path.exists()
+    saved = VectorStore(tmp_path / "vectors")._saved_table()
+    assert saved is not None
+    assert np.array_equal(saved.ids, first.ids)
+    assert np.array_equal(saved.vectors, first.vectors)
+
+    # A table made from other data is ignored.
+    vectors.fingerprint = "different"
+    assert vectors._saved_table() is None
+    # Changing the vectors removes both copies, so a deleted chunk cannot be found again.
+    vectors.delete(["NCT00000002:description:0"])
+    assert not path.exists()
+    assert "NCT00000002:description:0" not in vectors.load().ids
 
 
 def test_reindexing_only_touches_what_changed(

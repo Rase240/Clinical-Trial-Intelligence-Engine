@@ -176,7 +176,13 @@ class TrialAgent:
 
     async def _graph_search(self, state: AgentState) -> AgentState:
         plan = state["plan"]
-        result = await asyncio.to_thread(self._search.filter_trials, plan.filters)
+        lookup = asyncio.to_thread(self._search.filter_trials, plan.filters)
+        if plan.route == "hybrid" and plan.filters != plan.filters.facts_only():
+            # Both lists are needed, and neither depends on the other.
+            result, scope = await asyncio.gather(lookup, self._trials_fitting_facts(plan.filters))
+        else:
+            result = await lookup
+            scope = result.nct_ids
         unknown = [
             match.term
             for match in (*result.terms.conditions, *result.terms.interventions)
@@ -185,10 +191,12 @@ class TrialAgent:
         if not unknown:
             found: AgentState = {"matching": result.nct_ids, "terms": result.terms}
             if plan.route == "hybrid":
-                found |= await self._choose_searches(plan, result.nct_ids, state["question"])
+                found |= await self._choose_searches(plan, result.nct_ids, scope, state["question"])
             return found
 
         # A name we cannot match exactly can still be searched by meaning. Say that we did so.
+        if plan.route == "structured":
+            scope = await self._trials_fitting_facts(plan.filters)
         filters = plan.filters.model_copy(
             update={
                 "conditions": [c for c in plan.filters.conditions if c not in unknown],
@@ -215,15 +223,26 @@ class TrialAgent:
             changes["matching"] = result.nct_ids
             changes["terms"] = result.terms
         chosen = await self._choose_searches(
-            changes["plan"], changes["matching"], state["question"]
+            changes["plan"], changes["matching"], scope, state["question"]
         )
         changes["notes"] += chosen.pop("notes", [])
         return changes | chosen
 
+    async def _trials_fitting_facts(self, filters: TrialFilters) -> list[str] | None:
+        """The trials that fit the facts alone. None when there are no facts to go by."""
+        facts = filters.facts_only()
+        if facts.is_empty():
+            return None
+        return (await asyncio.to_thread(self._search.filter_trials, facts)).nct_ids
+
     async def _choose_searches(
-        self, plan: QueryPlan, matching: list[str] | None, question: str
+        self,
+        plan: QueryPlan,
+        matching: list[str] | None,
+        scope: list[str] | None,
+        question: str,
     ) -> AgentState:
-        """Search every trial that fits the facts in the plan, whatever names the plan has.
+        """Search every trial that fits the facts in the plan (`scope`), whatever names it has.
 
         A phase or a status is a fact. The name of a condition is a guess at how the sponsor
         described it, and one wrong guess would hide the right trial completely. The texts that
@@ -233,12 +252,6 @@ class TrialAgent:
         that the question names, and search by meaning is poor at rare names. Those trials are
         searched on their own as well.
         """
-        scope = matching
-        facts = plan.filters.facts_only()
-        if facts != plan.filters:
-            scope = None
-            if not facts.is_empty():
-                scope = (await asyncio.to_thread(self._search.filter_trials, facts)).nct_ids
         scopes = [scope]
         if matching and matching != scope and len(matching) <= self._passages // 2:
             scopes.append(matching)

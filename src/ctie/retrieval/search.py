@@ -139,6 +139,7 @@ def open_search(settings: Settings) -> TrialSearch:
     for name, fingerprint in (("graph", graph.fingerprint), ("vectors", vectors.fingerprint)):
         if fingerprint != current:
             raise IndexNotReadyError(f"the {name} index is out of date: run `ctie index`")
+    vectors.load()  # now, so that the first question does not have to wait for it
     embedder = LocalEmbedder(
         settings.embedding_model, settings.models_dir, settings.embedding_providers
     )
