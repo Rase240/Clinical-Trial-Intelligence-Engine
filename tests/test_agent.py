@@ -4,9 +4,11 @@ from typing import Any
 import pytest
 from conftest import USAGE, ScriptedModel
 
+from ctie.agent.evidence import build_evidence
 from ctie.agent.graph import TrialAgent
 from ctie.agent.llm import InvalidOutputError, ModelUnavailableError
 from ctie.agent.schemas import AgentResult, DraftAnswer, QueryPlan, Usage
+from ctie.models import Outcome
 from ctie.retrieval.search import Passage, TrialSearch
 
 type Searches = list[tuple[str, list[str] | None]]
@@ -85,6 +87,20 @@ def test_the_medical_wording_is_searched_too(
     medical = everyday | {"record_text": "Salbutamol for asthma"}
     ask(search, "Does a puffer help?", medical, {"answerable": False})
     assert {"Does a puffer help?", "Salbutamol for asthma"} < {text for text, _ in searched}
+
+
+def test_evidence_says_what_each_trial_measures(search: TrialSearch) -> None:
+    study = search.get_trials(["NCT00000001"])["NCT00000001"].model_copy(
+        update={
+            "brief_summary": "word " * 500,
+            "primary_outcomes": (Outcome(measure="Change in HbA1c", time_frame="24 weeks"),),
+        }
+    )
+    passage = search.find_passages("HbA1c", 1, ["NCT00000001"])[0]
+    overview = build_evidence([passage], {"NCT00000001": study})[-1].text
+    assert "Primary outcomes: Change in HbA1c (time frame: 24 weeks)" in overview
+    assert "Phase: PHASE3" in overview
+    assert len(overview) < 1_000  # a long summary is cut
 
 
 def test_a_made_up_quote_gets_one_retry_that_explains_the_problem(search: TrialSearch) -> None:

@@ -8,6 +8,8 @@ from ctie.models import Study
 from ctie.retrieval.search import Passage
 
 _MIN_QUOTE_LENGTH = 8
+_OUTCOMES = 5
+_SUMMARY_WORDS = 80
 _PLAIN = str.maketrans(
     {
         "\u201c": '"',
@@ -53,14 +55,30 @@ def record_facts(study: Study) -> str:
     return "\n".join(line for line in lines if line)
 
 
+def _overview(study: Study) -> str:
+    """What a trial is for and what it measures, however little of it the search returned."""
+    outcomes = [
+        f"{item.measure} (time frame: {item.time_frame})" if item.time_frame else item.measure
+        for item in study.primary_outcomes
+    ]
+    summary = study.brief_summary.split()
+    lines = [
+        f"Official title: {study.official_title}" if study.official_title else "",
+        record_facts(study),
+        f"Primary outcomes: {_few(outcomes, _OUTCOMES)}" if outcomes else "",
+        f"Summary: {' '.join(summary[:_SUMMARY_WORDS])}" if summary else "",
+    ]
+    return "\n".join(line for line in lines if line)
+
+
 def build_evidence(passages: list[Passage], studies: dict[str, Study]) -> list[Evidence]:
-    """The passages found, then the record facts of each trial they came from."""
+    """The passages found, then an overview of each trial they came from."""
     items = [
         (passage.chunk.nct_id, passage.chunk.section.value, passage.chunk.text)
         for passage in passages
     ]
     trials = dict.fromkeys(passage.chunk.nct_id for passage in passages)
-    items += [(nct_id, "record", record_facts(studies[nct_id])) for nct_id in trials]
+    items += [(nct_id, "record", _overview(studies[nct_id])) for nct_id in trials]
     return [
         Evidence(
             evidence_id=f"E{number}",
