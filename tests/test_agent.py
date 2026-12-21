@@ -7,7 +7,9 @@ from conftest import USAGE, ScriptedModel
 from ctie.agent.graph import TrialAgent
 from ctie.agent.llm import InvalidOutputError, ModelUnavailableError
 from ctie.agent.schemas import AgentResult, DraftAnswer, QueryPlan, Usage
-from ctie.retrieval.search import TrialSearch
+from ctie.retrieval.search import Passage, TrialSearch
+
+type Searches = list[tuple[str, list[str] | None]]
 
 DOWN = ModelUnavailableError("down")
 BROKEN = InvalidOutputError("not JSON", USAGE)
@@ -27,6 +29,20 @@ def plan(route: str, query: str | None = None, **filters: Any) -> dict[str, Any]
 def claim(quote: str, evidence_id: str = "E1") -> dict[str, Any]:
     citation = {"evidence_id": evidence_id, "quote": quote}
     return {"answerable": True, "claims": [{"text": "It does.", "citations": [citation]}]}
+
+
+@pytest.fixture
+def searched(search: TrialSearch, monkeypatch: pytest.MonkeyPatch) -> Searches:
+    """Every (text, trials) search by meaning that the agent asks for."""
+    seen: Searches = []
+    find = search.find_passages_in
+
+    def spy(searches: Searches, limit: int) -> list[Passage]:
+        seen.extend(searches)
+        return find(searches, limit)
+
+    monkeypatch.setattr(search, "find_passages_in", spy)
+    return seen
 
 
 HYBRID = plan("hybrid", "inclusion criteria HbA1c", nct_ids=["NCT00000001"])
@@ -53,6 +69,22 @@ def test_hybrid_answers_are_cited_and_stay_inside_the_filters(search: TrialSearc
 def test_semantic_uses_no_filters(search: TrialSearch) -> None:
     result = ask(search, "Which need HbA1c?", plan("semantic", "HbA1c criteria"), GOOD)
     assert (result.route, result.total_matches) == ("semantic", None)
+
+
+@pytest.mark.parametrize(
+    "everyday",
+    [
+        plan("semantic", "puffer"),
+        plan("hybrid", "puffer", statuses=["RECRUITING"]),
+        plan("hybrid", "puffer", interventions=["Puffer"]),  # not a name in the data
+    ],
+)
+def test_the_medical_wording_is_searched_too(
+    search: TrialSearch, everyday: dict[str, Any], searched: Searches
+) -> None:
+    medical = everyday | {"record_text": "Salbutamol for asthma"}
+    ask(search, "Does a puffer help?", medical, {"answerable": False})
+    assert {"Does a puffer help?", "Salbutamol for asthma"} < {text for text, _ in searched}
 
 
 def test_a_made_up_quote_gets_one_retry_that_explains_the_problem(search: TrialSearch) -> None:
@@ -100,6 +132,24 @@ def test_a_wrong_name_does_not_hide_the_right_trial(search: TrialSearch) -> None
     assert (result.outcome, result.total_matches) == ("answered", 0)
     assert result.retrieved == ["NCT00000001"]
     assert "No trial matches every filter" in result.notes[0]
+
+
+def test_a_name_that_matches_very_few_trials_is_searched_exactly(
+    search: TrialSearch, searched: Searches
+) -> None:
+    for drug, exact in (("salbutamol", True), ("metformin", False)):
+        searched.clear()
+        named = plan("hybrid", "side effects", interventions=[drug])
+        result = ask(search, f"Side effects of {drug}?", named, {"answerable": False})
+        scopes = [nct_ids for _, nct_ids in searched]
+        assert None in scopes  # the names never limit the whole search
+        assert (["NCT00000003"] in scopes) == exact, result.total_matches
+
+
+def test_naming_a_trial_reads_it_instead_of_listing_it(search: TrialSearch) -> None:
+    listed = plan("structured", nct_ids=["NCT00000001"])
+    result = ask(search, "What does NCT00000001 need?", listed, {"answerable": False})
+    assert (result.route, result.retrieved) == ("hybrid", ["NCT00000001"])
 
 
 def test_facts_are_never_relaxed(search: TrialSearch) -> None:

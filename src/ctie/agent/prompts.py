@@ -32,6 +32,11 @@ uses the same number for both fields.
 semantic_query: a short phrase describing the passage to find, without the parts already covered \
 by filters. Leave it out for structured.
 
+record_text: people ask in everyday words, but sponsors write in medical ones. Write one sentence \
+of at most 40 words, as the record of the right trial might say it. Keep everything the question \
+asks about, including what the filters cover. Translate everyday words, and name the likely \
+condition, treatment or method. Leave it out for structured.
+
 Examples:
 Q: How many Phase 3 asthma trials are recruiting in Spain?
 route structured; conditions ["Asthma"]; phases [PHASE3]; statuses [RECRUITING]; \
@@ -40,9 +45,13 @@ Q: Which trials look at both glaucoma and cataracts?
 route structured; conditions ["Glaucoma", "Cataract"]
 Q: What do recruiting heart failure trials exclude people for?
 route hybrid; conditions ["Heart Failure"]; statuses [RECRUITING]; \
-semantic_query "exclusion criteria"
+semantic_query "exclusion criteria"; record_text "Exclusion criteria for patients with chronic \
+heart failure and reduced ejection fraction: recent myocardial infarction, severe renal \
+impairment."
 Q: Which studies use virtual reality to reduce pain?
-route semantic; semantic_query "virtual reality for pain relief"
+route semantic; semantic_query "virtual reality for pain relief"; record_text "Immersive virtual \
+reality distraction to reduce procedural or chronic pain intensity, measured with a visual \
+analogue scale."
 """
 
 ANSWER_SYSTEM = """\

@@ -69,9 +69,14 @@ class TrialFilters(BaseModel):
         ignored = {"conditions_match", "interventions_match"}
         return not self.model_dump(exclude_defaults=True, exclude=ignored)
 
-    def without_names(self) -> Self:
+    def facts_only(self) -> Self:
         """Keep the hard facts, such as phase and status. Drop conditions and interventions."""
-        return self.model_copy(update={"conditions": [], "interventions": []})
+        guesses: dict[str, list[str]] = {
+            "conditions": [],
+            "interventions": [],
+            "intervention_types": [],
+        }
+        return self.model_copy(update=guesses)
 
 
 class TermMatch(BaseModel):

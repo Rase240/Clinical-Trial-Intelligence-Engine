@@ -197,7 +197,12 @@ class TrialAgent:
         )
         query = "; ".join([*unknown, plan.semantic_query or state["question"]])[:500]
         changes: AgentState = {
-            "plan": QueryPlan(route="hybrid", filters=filters, semantic_query=query),
+            "plan": QueryPlan(
+                route="hybrid",
+                filters=filters,
+                semantic_query=query,
+                record_text=plan.record_text,
+            ),
             "matching": None,
             "terms": MatchedTerms(),
             "notes": [
@@ -218,18 +223,25 @@ class TrialAgent:
     async def _choose_searches(
         self, plan: QueryPlan, matching: list[str] | None, question: str
     ) -> AgentState:
-        """Search the trials that match the plan, and also search without the names in it.
+        """Search every trial that fits the facts in the plan, whatever names the plan has.
 
         A phase or a status is a fact. The name of a condition is a guess at how the sponsor
-        described it, and one wrong guess would hide the right trial completely.
+        described it, and one wrong guess would hide the right trial completely. The texts that
+        we search with carry the names already.
+
+        A filter that matches only a few trials is different: it has probably found the very drug
+        that the question names, and search by meaning is poor at rare names. Those trials are
+        searched on their own as well.
         """
-        scopes = [matching]
-        if plan.filters.conditions or plan.filters.interventions:
-            facts = plan.filters.without_names()
-            wider = None
+        scope = matching
+        facts = plan.filters.facts_only()
+        if facts != plan.filters:
+            scope = None
             if not facts.is_empty():
-                wider = (await asyncio.to_thread(self._search.filter_trials, facts)).nct_ids
-            scopes.append(wider)
+                scope = (await asyncio.to_thread(self._search.filter_trials, facts)).nct_ids
+        scopes = [scope]
+        if matching and matching != scope and len(matching) <= self._passages // 2:
+            scopes.append(matching)
         searches = [
             (query, nct_ids)
             for nct_ids in scopes
@@ -279,7 +291,7 @@ class TrialAgent:
         if matching is not None and len(matching) > used:
             notes.append(
                 f"{len(matching):,} trials match every filter. "
-                f"This answer is based on the {used} trials closest to the question."
+                f"This answer uses only the {used} trials closest in meaning to the question."
             )
         return {
             "answer": render_answer(draft),
@@ -347,9 +359,10 @@ class TrialAgent:
 
 
 def _phrasings(plan: QueryPlan, question: str) -> list[str]:
-    """Search with the planner's phrase and the user's own words. Each finds trials that the
-    other misses."""
-    return list(dict.fromkeys([plan.semantic_query or question, question]))
+    """The planner's phrase, the user's own words, and the medical wording of the question. Each
+    finds trials that the others miss."""
+    texts = [plan.semantic_query or question, question, plan.record_text or question]
+    return list(dict.fromkeys(text[:500] for text in texts))
 
 
 def _with_trial_numbers(plan: QueryPlan, question: str) -> QueryPlan:
@@ -358,8 +371,8 @@ def _with_trial_numbers(plan: QueryPlan, question: str) -> QueryPlan:
     if not found or plan.route == "out_of_scope":
         return plan
     filters = TrialFilters.model_validate(plan.filters.model_dump() | {"nct_ids": found[:50]})
-    route = "structured" if plan.route == "structured" else "hybrid"
-    return plan.model_copy(update={"filters": filters, "route": route})
+    # Someone who names a trial wants to know what is in it, not to see it listed.
+    return plan.model_copy(update={"filters": filters, "route": "hybrid"})
 
 
 def describe_filters(filters: TrialFilters) -> str:

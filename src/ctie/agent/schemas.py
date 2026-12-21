@@ -30,6 +30,14 @@ class QueryPlan(BaseModel):
         description="For semantic and hybrid: what the text should be about, as a short phrase.",
     )
 
+    record_text: str | None = Field(
+        default=None,
+        description=(
+            "For semantic and hybrid: one sentence that the record of the right trial might "
+            "contain, in the medical words that sponsors use."
+        ),
+    )
+
     @model_validator(mode="after")
     def _route_fits_the_content(self) -> Self:
         """Correct small contradictions here, rather than paying for another model call."""
