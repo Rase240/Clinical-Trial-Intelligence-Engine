@@ -2,6 +2,7 @@
 
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from itertools import groupby
 
 from pydantic import BaseModel
 
@@ -61,23 +62,27 @@ class TrialSearch:
         `per_trial` stops one long trial from filling every place. It is ignored when the search
         is limited to so few trials that the places could not be filled otherwise.
         """
+        return self._find([query], limit, nct_ids, per_trial)[0]
+
+    def _find(
+        self, queries: list[str], limit: int, nct_ids: list[str] | None, per_trial: int = 2
+    ) -> list[list[Passage]]:
+        """One list of passages for each query. All of them search the same trials."""
         if nct_ids is not None and not nct_ids:
-            return []
+            return [[] for _ in queries]
         if nct_ids is not None and len(nct_ids) * per_trial < limit:
             per_trial = limit
-        found = self._vectors.search(self._embedder.embed_query(query), limit * 5, nct_ids)
-        chunks = self._store.get_chunks([chunk_id for chunk_id, _ in found])
-
-        passages: list[Passage] = []
-        used: Counter[str] = Counter()
-        for chunk_id, similarity in found:
-            chunk = chunks[chunk_id]
-            if used[chunk.nct_id] < per_trial:
-                used[chunk.nct_id] += 1
-                passages.append(Passage(chunk=chunk, similarity=similarity))
-            if len(passages) == limit:
-                break
-        return passages
+        vectors = [self._embedder.embed_query(query) for query in queries]
+        results = self._vectors.search(vectors, limit * 5, nct_ids)
+        chunks = self._store.get_chunks(list({i for found in results for i, _ in found}))
+        return [
+            _spread(
+                [Passage(chunk=chunks[i], similarity=similarity) for i, similarity in found],
+                limit,
+                per_trial,
+            )
+            for found in results
+        ]
 
     def find_passages_in(
         self, searches: Sequence[tuple[str, list[str] | None]], limit: int, per_trial: int = 2
@@ -91,22 +96,31 @@ class TrialSearch:
             per_trial = limit  # the same exception as in find_passages
         scores: defaultdict[str, float] = defaultdict(float)
         found: dict[str, Passage] = {}
-        for query, nct_ids in searches:
-            for rank, passage in enumerate(self.find_passages(query, _CANDIDATES, nct_ids), 1):
-                scores[passage.chunk.chunk_id] += 1 / (_FUSION + rank)
-                found[passage.chunk.chunk_id] = passage
+        # Neighbouring searches of the same trials go to the database together.
+        for nct_ids, group in groupby(searches, key=lambda search: search[1]):
+            for passages in self._find([query for query, _ in group], _CANDIDATES, nct_ids):
+                for rank, passage in enumerate(passages, 1):
+                    scores[passage.chunk.chunk_id] += 1 / (_FUSION + rank)
+                    found[passage.chunk.chunk_id] = passage
 
-        merged: list[Passage] = []
-        used: Counter[str] = Counter()
-        for chunk_id in sorted(scores, key=lambda chunk_id: -scores[chunk_id]):
-            nct_id = found[chunk_id].chunk.nct_id
-            if used[nct_id] < per_trial:
-                used[nct_id] += 1
-                merged.append(found[chunk_id])
-        return merged[:limit]
+        merged = sorted(scores, key=lambda chunk_id: -scores[chunk_id])
+        return _spread([found[chunk_id] for chunk_id in merged], limit, per_trial)
 
     def get_trials(self, nct_ids: list[str]) -> dict[str, Study]:
         return self._store.get_many(nct_ids)
+
+
+def _spread(passages: list[Passage], limit: int, per_trial: int) -> list[Passage]:
+    """The first `limit` passages, with at most `per_trial` from any one trial."""
+    kept: list[Passage] = []
+    used: Counter[str] = Counter()
+    for passage in passages:
+        if used[passage.chunk.nct_id] < per_trial:
+            used[passage.chunk.nct_id] += 1
+            kept.append(passage)
+        if len(kept) == limit:
+            break
+    return kept
 
 
 def open_search(settings: Settings) -> TrialSearch:

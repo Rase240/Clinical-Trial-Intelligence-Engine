@@ -25,11 +25,18 @@ def test_index_then_search(stores: tuple[StudyStore, VectorStore], embedder: Fak
     assert counts["embedded"] == counts["chunks"] == vectors.count() == store.count_chunks() == 4
     assert vectors.fingerprint == store.fingerprint()
 
-    best, similarity = vectors.search(embedder.embed_query("conditions: asthma"), limit=1)[0]
+    best, similarity = vectors.search([embedder.embed_query("conditions: asthma")], limit=1)[0][0]
     assert best == "NCT00000002:description:0"
     assert 0 < similarity <= 1.0001
-    only_first = vectors.search(embedder.embed_query("asthma"), limit=10, nct_ids=["NCT00000001"])
+    [only_first] = vectors.search(
+        [embedder.embed_query("asthma")], limit=10, nct_ids=["NCT00000001"]
+    )
     assert {chunk_id.split(":")[0] for chunk_id, _ in only_first} == {"NCT00000001"}
+
+    both = [embedder.embed_query("asthma"), embedder.embed_query("diabetes")]
+    together = [[chunk_id for chunk_id, _ in found] for found in vectors.search(both, limit=3)]
+    one_by_one = [[chunk_id for chunk_id, _ in vectors.search([v], limit=3)[0]] for v in both]
+    assert together == one_by_one
 
 
 def test_reindexing_only_touches_what_changed(

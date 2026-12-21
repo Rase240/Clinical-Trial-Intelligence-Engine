@@ -49,20 +49,27 @@ class VectorStore:
         self._collection.delete(ids=ids)
 
     def search(
-        self, vector: NDArray[np.float32], limit: int, nct_ids: Sequence[str] | None = None
-    ) -> list[tuple[str, float]]:
-        """The nearest chunks as (chunk ID, similarity), optionally only within some trials."""
+        self,
+        vectors: Sequence[NDArray[np.float32]],
+        limit: int,
+        nct_ids: Sequence[str] | None = None,
+    ) -> list[list[tuple[str, float]]]:
+        """The nearest chunks to each vector as (chunk ID, similarity), optionally only within
+        some trials. Applying that limit is the slow part, and it is done once for all vectors.
+        """
         # cast: Chroma's type hints do not accept a plain list of strings here.
         where = None if nct_ids is None else cast(Where, {"nct_id": {"$in": list(nct_ids)}})
         result = self._collection.query(
-            query_embeddings=[vector.tolist()],
+            query_embeddings=[vector.tolist() for vector in vectors],
             n_results=limit,
             where=where,
             include=["distances"],
         )
-        distances = (result["distances"] or [[]])[0]
         # Cosine distance runs from 0 (same direction) upwards. Similarity reads more naturally.
-        return [(i, 1.0 - d) for i, d in zip(result["ids"][0], distances, strict=True)]
+        return [
+            [(i, 1.0 - d) for i, d in zip(ids, distances, strict=True)]
+            for ids, distances in zip(result["ids"], result["distances"] or [], strict=True)
+        ]
 
     @property
     def fingerprint(self) -> str | None:
