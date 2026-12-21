@@ -31,7 +31,18 @@ The reasons behind each choice are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ## Results
 
-Top-5 hit rate on 150 benchmark questions, with the right filters given:
+The whole system, with `gemini-3.5-flash-lite`, on 150 benchmark questions:
+
+| | Target | Measured |
+| --- | --- | --- |
+| Top-5 hit rate | 89% | 87.3% |
+| Answer accuracy | 91% | between 46.0% and 89.3%, with 65 answers still to be graded |
+| Mean response time | about 2.4 s | 4.94 s |
+| Mean cost per question | under $0.003 | $0.0014 |
+
+Only the cost target is met. Questions with exact answers do best: 56 of 60 are exactly right, and they take about 2 seconds. The slow and difficult part is questions about meaning.
+
+To see what the graph adds, this is search on its own, with the right filters given:
 
 | Kind of question | Vector search alone | This project |
 | --- | --- | --- |
@@ -42,9 +53,9 @@ Top-5 hit rate on 150 benchmark questions, with the right filters given:
 | Comparing trials | 40.0% | 80.0% |
 | **All** | **66.0%** | **90.0%** |
 
-A search takes 14 ms at the median on a laptop.
+A single search takes 14 ms at the median on a laptop.
 
-**Not measured yet:** answer accuracy, full response time, and cost, because they need a Gemini key. The benchmark questions were drafted by an AI model and still need a person's review. [RESULTS.md](evaluation/RESULTS.md) has the method, the failures, and what was tried.
+The benchmark questions were drafted by an AI model and still need a person's review. [RESULTS.md](evaluation/RESULTS.md) has the method, the failures, and what was tried.
 
 ## Run it
 
@@ -145,7 +156,7 @@ uv run ctie evaluate              # search only: free, no key needed
 uv run ctie evaluate --answers    # the whole system, graded by a second model
 ```
 
-The second command calls Gemini about 350 times. Results are saved as it goes, so you can stop and carry on. Google limits how fast free keys may be used, so add `--pause 15` if you have one.
+The second command calls Gemini about 350 times. Results are saved as it goes, so you can stop and carry on. Google limits how fast free keys may be used, so add `--pause 15` if you have one. It also limits the grading model to about 20 free requests a day, so run the command again on later days to finish the grades.
 
 ## Development
 

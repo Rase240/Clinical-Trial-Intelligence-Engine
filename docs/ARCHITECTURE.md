@@ -46,7 +46,7 @@ flowchart LR
 1. FastAPI validates the request.
 2. Gemini turns the question into a small typed plan: route, filters, and search text.
 3. Our code, not Gemini, turns the filters into SPARQL.
-4. Depending on the route, the system queries the graph, the vectors, or the graph first and then the vectors within those trials.
+4. Depending on the route, the system queries the graph, the vectors, or the graph first and then the vectors, once within the matching trials and once without the names of conditions and treatments.
 5. The results become a numbered evidence list: `E1`, `E2`, and so on.
 6. Gemini writes an answer using only that evidence and cites the numbers.
 7. Our code checks every citation. A bad answer gets one retry, then a safe fallback.
@@ -223,7 +223,7 @@ flowchart TD
     PLAN -->|out of scope| DECLINE["decline<br/>explain what is covered"]
     PLAN -->|semantic| VEC["vector_search<br/>only inside matching trials, if there are filters"]
     PLAN -->|structured or hybrid| GRAPH["graph_search<br/>match names, then SPARQL built by our code"]
-    GRAPH -->|no matches| NONE["no_results<br/>say so, list the filters used"]
+    GRAPH -->|nothing to search| NONE["no_results<br/>say so, list the filters used"]
     GRAPH -->|structured| LIST["list_trials<br/>written by our code"]
     GRAPH -->|hybrid| VEC
     VEC --> GEN["generate<br/>Gemini answers, then quotes are checked"]
@@ -243,7 +243,8 @@ Key decisions:
 - **Gemini never writes SPARQL.** It fills in a typed form and our code builds the query. This rules out invalid queries and query injection, and makes routing easy to test.
 - **The database does the counting.** Totals come from SPARQL. Language models count unreliably.
 - **Simple lists skip the second Gemini call.** "List recruiting Phase 3 trials" is formatted from the graph directly, which is cheaper, faster, and cannot be hallucinated.
-- **Filters are never loosened silently.** If nothing matches, the answer says so.
+- **Facts are never loosened; names are.** A phase, status or country is a fact, so every trial used in an answer has to match it. The name of a condition or treatment is Gemini's guess at the sponsor's wording, and one wrong guess would hide the right trial. So questions about meaning are searched both with and without the names. If no trial matches every filter, the answer says so.
+- **Several searches are merged by position.** Up to four lists come back: two scopes, each searched with Gemini's phrase and with the user's own words. They are combined with reciprocal rank fusion, where a passage scores 1 / (60 + position) in each list. It needs no tuning and no comparison of raw similarity scores. Lists and counts never use this; they come only from the graph.
 - **Trial text is treated as data.** Sponsors write it, so it could contain text that looks like instructions. The prompt separates evidence from instructions, and the citation check is ordinary code that such text cannot influence.
 
 ### Plan schema
@@ -379,7 +380,7 @@ Using published prices, with 900 input and 120 output tokens for planning, and 3
 | `gemini-3.1-flash-lite` (may shut down from May 2027) | $0.0018 | $0.0032 |
 | `gemini-helium` | $0.0101 | $0.0180 |
 
-The chosen model leaves little room, so evidence length is capped and simple lists skip the second call. These token counts are assumptions until real calls are measured.
+The chosen model leaves little room, so evidence length is capped and simple lists skip the second call. These token counts were assumptions made before building. **Measured** over 150 questions, the mean cost was $0.0014: about $0.0003 for a list and about $0.0021 for a written answer.
 
 ## 11. Early experiments
 
@@ -401,12 +402,16 @@ These were run before building, to check that the design could work.
 | Breast cancer trials without MeSH terms were missed | Only the exact search words were compared with the sponsor's wording | Well-supported aliases are compared too |
 | Under load, a request could receive another request's rows | Threads shared a SQLite connection, and Python reuses prepared statements | Reads take turns behind a lock, and a test covers it |
 | The container could not download its model | The file system is read-only and the download needs a cache folder | The cache now lives in the temporary folder |
+| The right trial was often missing when Gemini chose the filters | It gave a condition or treatment a slightly wrong name, and the filter removed the trial | Search without the names as well, and merge the results |
+| Merging made the search step more than twice as slow | The same trial filter was applied once for each wording | Both wordings now go to the database in one query |
+| A Google outage counted as a wrong answer in the benchmark | A failed call looked the same as a bad answer | Those questions are left out and asked again on the next run |
 | 85 pieces of stored text still contained codes such as `&lt;` | Some records were escaped more than once | Unescaping repeats until nothing changes |
 
 ## 13. Known limits
 
 - It covers a snapshot of selected trials, not the live registry.
 - MeSH terms are assigned by the registry and can be missing or wrong.
+- It is slower than its target: about 5 seconds on average, most of it spent waiting for Gemini.
 - Embedded SQLite, Chroma and Oxigraph suit one machine. At a million trials, the likely changes are PostgreSQL, a vector database server, a graph server, and queued indexing.
 - It is a research and learning tool. It does not give medical advice or decide whether someone is eligible for a trial.
 
