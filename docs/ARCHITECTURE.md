@@ -383,7 +383,7 @@ Using published prices, with 900 input and 120 output tokens for planning, and 3
 | `gemini-3.1-flash-lite` (may shut down from May 2027) | $0.0018 | $0.0032 |
 | `gemini-helium` | $0.0101 | $0.0180 |
 
-The chosen model leaves little room, so evidence length is capped and simple lists skip the second call. These token counts were assumptions made before building. **Measured** over 150 questions, the mean cost was $0.0014: about $0.0003 for a list and about $0.0021 for a written answer.
+The chosen model leaves little room, so evidence length is capped and simple lists skip the second call. These token counts were assumptions made before building. **Measured** over 150 questions, the mean cost was $0.0017: about $0.0004 for a list and about $0.0026 for a written answer.
 
 ## 11. Early experiments
 

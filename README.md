@@ -33,16 +33,16 @@ The reasons behind each choice are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.m
 
 ## Results
 
-The whole system, with `gemini-3.5-flash-lite`, on 150 benchmark questions:
+The whole system, with `gemini-3.5-flash-lite`, on 150 benchmark questions (22 December 2026):
 
 | | Target | Measured |
 | --- | --- | --- |
-| Top-5 hit rate | 89% | 87.3% |
-| Answer accuracy | 91% | between 46.0% and 89.3%, with 65 answers still to be graded |
-| Mean response time | about 2.4 s | 4.94 s |
-| Mean cost per question | under $0.003 | $0.0014 |
+| Top-5 hit rate | 89% | 92.7% |
+| Answer accuracy | 91% | between 44.7% and 88.7%, with 66 answers still to be graded |
+| Mean response time | about 2.4 s | 7.34 s |
+| Mean cost per question | under $0.003 | $0.0017 |
 
-Only the cost target is met. Three improvements made after this run raised the hit rate on the tuning questions, but the full benchmark has not been repeated yet. Questions with exact answers do best: 56 of 60 are exactly right, and they take about 2 seconds. The slow and difficult part is questions about meaning.
+The hit rate and cost targets are met; accuracy and speed are not. On the 47 held-back questions the hit rate is 95.7%. Most of the time is spent waiting for Gemini, whose speed changes from day to day: on 21 December the previous version took 4.94 s on average. Questions with exact answers do best: 54 of 60 are exactly right. The slow and difficult part is questions about meaning.
 
 To see what the graph adds, this is search on its own, with the right filters given:
 

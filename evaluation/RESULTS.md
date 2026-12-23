@@ -1,73 +1,65 @@
 # Results
 
-Measured on 21 December 2026 on one laptop (Intel i5-12500H, 16 GB of memory, no graphics card used for searching), with 11,370 trials from the 18 December 2026 registry data.
+Measured on 22 and 23 December 2026 on one laptop (Intel i5-12500H, 16 GB of memory, no graphics card used for searching), with 11,370 trials from the 18 December 2026 registry data. The first full run, from 21 December, is kept for comparison.
 
 Two things were measured separately: search on its own, with the right filters given, and the whole system, where Gemini has to work out the filters and write the answer.
 
-**Not finished:** 65 of the 90 written answers have no grade yet. The grading model allows 20 free requests a day, so accuracy is given as a range.
+**Not finished:** 66 of the 90 written answers have no grade yet. The grading model allows 20 free requests a day, and on 23 December most of them failed on Google's side, so accuracy is given as a range.
 
 ## Against the targets
 
 | Metric | Target | Measured |
 | --- | --- | --- |
-| Top-5 hit rate | 89% | **87.3%**: just missed |
-| Answer accuracy | 91% | **Between 46.0% and 89.3%**: missed, whatever the last 65 grades are |
-| Response time | about 2.4 s | **4.94 s** on average, median 4.70 s: missed |
-| Cost per question | under $0.003 | **$0.0014**: met |
+| Top-5 hit rate | 89% | **92.7%**: met |
+| Answer accuracy | 91% | **Between 44.7% and 88.7%**: missed, whatever the last 66 grades are |
+| Response time | about 2.4 s | **7.34 s** on average, median 5.94 s: missed |
+| Cost per question | under $0.003 | **$0.0017**: met |
 
-These are for the whole system with `gemini-3.5-flash-lite`, on all 150 questions. The system has changed since: see [After this run](#after-this-run).
+These are for the whole system with `gemini-3.5-flash-lite`, on all 150 questions.
 
 ## The whole system
 
-| Kind of question | Count | Top-5 hit rate, first version | Top-5 hit rate now | Mean time now | Cost now |
-| --- | --- | --- | --- | --- | --- |
-| Structured: exact filters | 40 | 100.0% | 100.0% | 1.90 s | $0.0003 |
-| Multi-condition: several filters | 20 | 100.0% | 100.0% | 1.63 s | $0.0004 |
-| Semantic: meaning only | 35 | 58.8% | 71.4% | 6.21 s | $0.0019 |
-| Hybrid: filters and meaning | 35 | 74.3% | 91.4% | 7.07 s | $0.0021 |
-| Multi-trial: compare trials | 20 | 70.0% | 70.0% | 8.38 s | $0.0025 |
-| **All** | **150** | **80.5%** | **87.3%** | **4.94 s** | **$0.0014** |
+| Kind of question | Count | Top-5 hit rate: first version | 21 Dec | 22 Dec | Mean time, 22 Dec | Cost, 22 Dec |
+| --- | --- | --- | --- | --- | --- | --- |
+| Structured: exact filters | 40 | 100.0% | 100.0% | 100.0% | 4.54 s | $0.0004 |
+| Multi-condition: several filters | 20 | 100.0% | 100.0% | 100.0% | 4.43 s | $0.0004 |
+| Semantic: meaning only | 35 | 58.8% | 71.4% | 82.9% | 7.85 s | $0.0026 |
+| Hybrid: filters and meaning | 35 | 74.3% | 91.4% | 97.1% | 11.01 s | $0.0026 |
+| Multi-trial: compare trials | 20 | 70.0% | 70.0% | 80.0% | 8.50 s | $0.0028 |
+| **All** | **150** | **80.5%** | **87.3%** | **92.7%** | **7.34 s** | **$0.0017** |
 
 The first version is scored on 149 questions, because a Google error spoiled one.
 
-The hit rate is 86.4% on the 103 tuning questions and 89.4% on the 47 held-back ones.
+The hit rate is 91.3% on the 103 tuning questions (86.4% on 21 December) and 95.7% on the 47 held-back ones (89.4%). Eight questions gained a correct trial in the top five and none lost one. The whole system now does better than one search with the ideal filters (90.0%, below), because it searches in several wordings and merges them.
 
 ### What changed between the versions
 
-The first full run showed that Gemini often put a condition or treatment into the filters under a slightly wrong name. That hid the right trial completely.
+From the first version to 21 December, Gemini often put a condition or treatment into the filters under a slightly wrong name, which hid the right trial completely.
 
 - **Names became a hint, not a wall.** Each question with a name in its filters was searched twice: with every filter, and with only the hard facts such as phase, status and country. Each search used both Gemini's phrase and the user's own words, and the lists were merged.
-- **Clearer instructions for lists.** Questions such as "Which trials study X?" were sometimes answered with a few examples instead of the full list. All 60 exact questions now take the right route; before, 57 did.
+- **Clearer instructions for lists.** Questions such as "Which trials study X?" were sometimes answered with a few examples instead of the full list.
 
-On the 62 tuning questions about meaning, with the same plans, one search found 61.3%, two found 74.2%, and all four found 79.0%.
+From 21 to 22 December:
+
+- **Medical words.** Gemini also writes each question in the words a trial record would use, and that wording is searched too.
+- **Guessed names no longer limit a search by meaning.**
+- **Gemini sees more of each trial:** its aim and main outcomes, not only the passage that matched. This is why a written answer now costs $0.0026 instead of $0.0021.
+- **Faster search within filters.** Comparing vectors in memory replaced Chroma's own filter, and the two filter lookups run at the same time. On the tuning questions, everything except Gemini went from 1.02 s to 0.53 s a question.
 
 ### Accuracy so far
 
-- **The 60 exact questions** are graded by code, not by a model: 56 are exactly right, up from 53. The other four are each wrong by one trial.
-- **Of the 90 written questions,** 12 got "the evidence is not enough" and count as wrong. The other 78 need the grading model. It has graded 13, and accepted all 13. That sample is small, and it is simply the first ones in the file, all about meaning, so it says little about the rest.
-- **Quotes:** in those 13 answers, 19 of 24 claims were judged to be supported by their quotes. That is a weak point, although the sample is small. Every quote is real, because code checks that. The other 5 claims were judged to go further than their quote.
-- **Right route chosen:** 83.3%. Nearly all the misses are questions about meaning where Gemini added a filter as well. That is not always harmful, because the names were only a hint.
+- **The 60 exact questions** are graded by code, not by a model: 54 are exactly right, against 56 on 21 December. The same four as before are each wrong by one trial. The two new misses are Gemini planning differently on this run: for M15 it left out "drug", and for M19 it read "accepts a 12-year-old" as "up to 12 years old". The search code for lists did not change.
+- **Of the 90 written questions,** 7 got "the evidence is not enough" or sources without an answer, and count as wrong (12 on 21 December). The grading model has judged 17 of the other 83 and accepted 13.
+- **Quotes:** in those answers, 22 of 30 claims were judged to be supported by their quotes (73.3%; 79% of 24 on 21 December). Every quote is real, because code checks that. The other claims were judged to go further than their quote.
+- **Right route chosen:** 79.3%. Nearly all the misses are questions about meaning where Gemini added a filter as well. That is not always harmful, because the names are only a hint.
 
 ### Why it is slow
 
-Gemini takes most of the time. In ten answers timed step by step, planning took 1 to 4 seconds and writing took 2 to 6. Gemini's speed also changes during the day, and the first version's run was in the early morning (mean 2.86 s) while most written answers here were made in the afternoon. The two times are therefore not a fair comparison.
+Gemini takes most of the time, and its speed changes from day to day. On 22 December it was slow: questions that need just one short Gemini call took 4.52 s on average and up to 27 s, against 1.81 s on 21 December for the same kind of question, while our own part became faster. The response times of the two runs are therefore not a fair comparison, and the 2.4 s target is still far away on any day.
 
-The merged search is responsible for part of it. It took about 1.1 s on average. Sending both wordings to the database together brought that down to 0.7 s with identical results, but that came after this run, so the times above do not include it.
+### Tried and dropped
 
-### After this run
-
-The missed targets led to three changes: Gemini also writes each question in medical words, guessed names no longer limit a search by meaning, and every trial found comes with its aim and main outcomes. They have been checked only on the 62 tuning questions about meaning, with real Gemini answers:
-
-| | This run | After the changes |
-| --- | --- | --- |
-| Right trial in the top five | 48 (77.4%) | 53 (85.5%) |
-| Answered "the evidence is not enough" | 9 | 3 |
-
-The search method was chosen by comparing several on these same questions, so expect somewhat less elsewhere. The new answers have not been graded. Of the 41 tuning questions with exact answers, 37 were exactly right against 38 before. The difference is one extra trial in one answer.
-
-Search is also faster. On the same tuning questions, everything except Gemini now takes 0.53 s on average, down from 1.02 s just before. Searching within filtered trials was the slow part: comparing vectors in memory replaced Chroma's own filter, and the two filter lookups now run at the same time. The new search is exact where Chroma's is approximate, and it found the right trial for 54 of the 62 questions when repeated with the same plans.
-
-**The full 150 questions have not been run again yet,** so every other number on this page is from before these changes.
+Two extra rules for writing answers were tested on the 62 tuning questions about meaning, against the old rules on the same day: say only what the quotes say, and give each fitting trial its own claim. Answers cited a right trial in 50 cases instead of 48, but the old rules alone also changed by that much between two days. The cost was clear in every run: answers took about 0.9 s longer at the median and cost a third more. The rules were not kept.
 
 ## Search on its own
 
@@ -104,7 +96,7 @@ Separately, 300 random combinations of filters were compared with the raw files.
 
 ## Where it fails
 
-Fifteen questions had no correct trial in the top five. Ten of them are semantic. Most ask for one particular trial in very different words, such as "a drink containing live bacteria for a shaking movement disorder" for probiotics in Parkinson's disease. The small embedding model ranks the right trial, but often between 6th and 70th.
+With the ideal plans, fifteen questions had no correct trial in the top five; ten of them are semantic. The whole system missed eleven: six semantic, four comparisons and one hybrid. Most ask for one particular trial in very different words, such as "a drink containing live bacteria for a shaking movement disorder" for probiotics in Parkinson's disease. The small embedding model ranks the right trial, but often between 6th and 70th.
 
 The score is also strict. Each question names the trials that count, and other trials that answer it just as well are scored as misses. The true rate is somewhat higher, by an amount that is not known.
 
@@ -128,8 +120,8 @@ A larger embedding model is the next thing to try.
 | --- | --- |
 | Build the graph | about 7 seconds |
 | Embed all chunks | about an hour or more on a laptop processor (estimated from 18 to 22 chunks a second) |
-| Start the service | 3 seconds |
-| Memory while serving | about 630 MB |
+| Start the service | about 16 seconds: 4 to load the code, and about 11 to open the data, most of it building the lists of medical names from the graph |
+| Memory while serving | about 630 MB, measured before the in-memory copy of the vectors (about 120 MB) was added |
 | One request at a time (150 plain and 50 filtered searches) | median 14 ms, 95th percentile 186 ms |
 | 16 requests at once | median 86 ms, 95th percentile 525 ms, about 100 requests a second |
 
